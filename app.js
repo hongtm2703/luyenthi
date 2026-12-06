@@ -219,7 +219,7 @@ function buildPages(content, seed, doShuffle) {
     });
     // Phần nghe (có audio) và các phần đặt shuffle_questions=false thì giữ nguyên thứ tự câu
     if (doShuffle && !g.html && s.shuffle_questions !== false && !(content.audio && content.audio.length)) qs = shuffled(qs, rnd);
-    const p = { part: s.title, dir: s.directions, title: g.title, html: g.html, image: g.image, qs };
+    const p = { part: s.title, dir: s.directions, title: g.title, html: g.html, image: g.image, qs, gkey: g.html && g.questions && g.questions[0] ? 'p' + g.questions[0].n : null };
     pages.push(p);
     qs.forEach(q => qIndex[q.n] = { page: pages.length - 1, part: s.title });
   }));
@@ -243,6 +243,7 @@ function renderPage() {
   let h = `<div class="crumb">${esc(EX.title)} · Trang ${EX.page + 1}/${EX.pages.length}</div><h2>${esc(p.part)}${p.title ? ' — ' + esc(p.title) : ''}</h2>${p.dir ? `<p class="dirn">${esc(p.dir)}</p>` : ''}`;
   if (p.image && okSrc(p.image)) h += `<div class="passage"><img src="${esc(p.image)}" alt="Hình minh họa"></div>`;
   if (p.html) h += `<div class="passage">${clean(p.html).replace(/-{3,}\s*(\d{1,3})\s*-{3,}/g, '<span class="gapno">$1</span>')}</div>`;
+  if (p.gkey && EX.notes && EX.notes[p.gkey] && (EX.mode === 'review' || p.qs.some(q => EX.checked[q.n]))) h += noteBox(EX.notes[p.gkey], 'Nội dung & từ vựng của đoạn văn');
   p.qs.forEach(q => {
     const mine = EX.answers[q.n], right = EX.key ? EX.key[q.n] : EX.checked[q.n], show = revealFor(q.n);
     let tag = '';
@@ -256,12 +257,33 @@ function renderPage() {
       else if (mine === orig) c += ' sel';
       h += `<button class="${c}" data-q="${esc(q.n)}" data-l="${orig}" role="radio" aria-checked="${mine === orig}" ${show || EX.mode === 'review' ? 'disabled' : ''}><span class="b">${L4[i]}</span><span>${esc(q.options[orig])}</span></button>`;
     });
-    h += '</div></div>';
+    h += '</div>';
+    if (show && EX.notes && EX.notes[q.n]) h += noteBox(EX.notes[q.n], 'Giải thích', q);
+    h += '</div>';
   });
   const last = EX.page === EX.pages.length - 1;
   h += `<div class="pager"><button class="btn" data-nav="prev" ${EX.page === 0 ? 'disabled' : ''}>← Trang trước</button><span>${EX.page + 1} / ${EX.pages.length}</span>${!last ? '<button class="btn pri" data-nav="next">Trang sau →</button>' : EX.mode === 'review' ? '<button class="btn pri" data-nav="back">Về kết quả</button>' : '<button class="btn pri" data-nav="submit">Nộp bài</button>'}</div>`;
   $('book').innerHTML = h;
   renderSheet();
+}
+// Hộp giải thích; đổi ký hiệu (A)…(D) trong lời giải sang thứ tự đang hiển thị (khi đề đã trộn đáp án)
+function noteBox(nt, title, q) {
+  if (!nt || (!nt.explain && !(nt.vocab || []).length)) return '';
+  let ex = esc(nt.explain || '');
+  if (q) ex = ex.replace(/\(([A-D])\)/g, (m, l) => '(' + disp(q, l) + ')');
+  const vb = (nt.vocab || []).map(v => `<li><b>${esc(v.w)}</b>${v.t ? ` <i>(${esc(v.t)})</i>` : ''}: ${esc(v.m)}</li>`).join('');
+  return `<div class="note"><div class="nt">${esc(title)}</div>${ex ? `<p>${ex}</p>` : ''}${vb ? `<div class="nv">Từ vựng</div><ul class="vocab">${vb}</ul>` : ''}</div>`;
+}
+async function practiceCheck(n, l) {
+  const p = EX.pages[EX.qIndex[n].page];
+  try {
+    const r = await rpc('practice_check', { p_attempt: EX.attemptId, p_q: n, p_choice: l, p_group: p.gkey || null });
+    if (r.note) EX.notes[n] = r.note; if (r.gnote && p.gkey) EX.notes[p.gkey] = r.gnote;
+    return r.key;
+  } catch (e) {   // CSDL chưa chạy bản cập nhật v2 → dùng hàm cũ (không có giải thích)
+    if (/practice_check|schema cache|function/i.test(e.message || '')) return rpc('check_answer', { p_attempt: EX.attemptId, p_q: n, p_choice: l });
+    throw e;
+  }
 }
 const okSrc = u => /^(media\/|https:\/\/|data:image\/)/.test(String(u || ''));
 const disp = (q, orig) => L4[q.order.indexOf(orig)] || orig;
@@ -292,7 +314,7 @@ async function onBookClick(e) {
   if (EX.mode === 'practice') {
     if (EX.checked[n]) return;
     EX.answers[n] = l; const y = window.scrollY;
-    try { EX.checked[n] = await rpc('check_answer', { p_attempt: EX.attemptId, p_q: n, p_choice: l }); }
+    try { EX.checked[n] = await practiceCheck(n, l); }
     catch (err) { toast(errMsg(err), true); }
     renderPage(); window.scrollTo(0, y); return;
   }
@@ -385,7 +407,7 @@ async function startTest(testId, mode) {
   catch (e) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); toast(errMsg(e), true); return go('home'); }
   const { pages, qIndex } = buildPages(d.content, d.seed, d.shuffle);
   Object.assign(EX, { audioList: ((d.content && d.content.audio) || []).filter(okSrc), active: mode === 'exam', mode, attemptId: d.attempt_id, title: d.title, pages, qIndex, page: 0, key: null,
-    answers: d.answers || {}, checked: {}, violations: d.violations || 0, maxViol: d.max_violations || 0,
+    answers: d.answers || {}, checked: {}, notes: {}, violations: d.violations || 0, maxViol: d.max_violations || 0,
     deadline: d.deadline ? new Date(d.deadline).getTime() : null, offset: new Date(d.server_now).getTime() - Date.now(), submitting: false });
   if (mode === 'exam') {
     try { const local = JSON.parse(localStorage.getItem('ans-' + EX.attemptId) || 'null'); if (local) EX.answers = { ...local, ...EX.answers, ...local }; } catch (e) {}
@@ -396,7 +418,7 @@ async function startTest(testId, mode) {
     $('exambar').classList.remove('hide'); $('clock').classList.add('hide'); setSave('Chế độ luyện tập');
     // luyện tập tiếp: hiện lại các câu đã kiểm tra
     for (const n in EX.answers) EX.checked[n] = null;
-    if (Object.keys(EX.answers).length) { try { const r = await Promise.all(Object.entries(EX.answers).map(([n, l]) => rpc('check_answer', { p_attempt: EX.attemptId, p_q: n, p_choice: l }).then(k => [n, k]))); r.forEach(([n, k]) => EX.checked[n] = k); } catch (e) {} }
+    if (Object.keys(EX.answers).length) { try { const r = await Promise.all(Object.entries(EX.answers).filter(([n]) => EX.qIndex[n]).map(([n, l]) => practiceCheck(n, l).then(k => [n, k]))); r.forEach(([n, k]) => EX.checked[n] = k); } catch (e) {} }
   }
   renderTestShell(); gotoPage(0);
 }
@@ -487,7 +509,7 @@ async function viewResult(id) {
   $('bk').onclick = () => go(ME.role === 'teacher' && r.student.mssv !== ME.mssv ? 'admin-results' : 'home', r.test_id);
   if ($('rv')) $('rv').onclick = () => {
     const { pages, qIndex } = buildPages(r.content, r.seed, r.shuffle);
-    Object.assign(EX, { audioList: ((r.content && r.content.audio) || []).filter(okSrc), active: false, mode: 'review', attemptId: r.attempt_id, title: r.title + ' — ' + r.student.mssv, pages, qIndex, page: 0, key: r.key, answers: r.answers || {}, checked: {} });
+    Object.assign(EX, { audioList: ((r.content && r.content.audio) || []).filter(okSrc), active: false, mode: 'review', attemptId: r.attempt_id, title: r.title + ' — ' + r.student.mssv, pages, qIndex, page: 0, key: r.key, answers: r.answers || {}, checked: {}, notes: r.notes || {} });
     VIEW = 'review'; renderTestShell(); gotoPage(0);
   };
 }
@@ -611,9 +633,14 @@ async function importTest(e) {
     if (!exist) row.duration_min = t.duration_min || 60;
     const r1 = exist ? await sb.from('tests').update(row).eq('id', t.id) : await sb.from('tests').insert(row);
     if (r1.error) throw r1.error;
-    const r2 = await sb.from('test_keys').upsert({ test_id: t.id, key: j.key });
+    let r2 = await sb.from('test_keys').upsert({ test_id: t.id, key: j.key, notes: j.notes || {} });
+    if (r2.error && /notes/i.test(r2.error.message || '')) {   // CSDL chưa cập nhật v2
+      r2 = await sb.from('test_keys').upsert({ test_id: t.id, key: j.key });
+      if (!r2.error && j.notes) toast('Đã nạp đề nhưng CHƯA nạp phần giải thích: hãy chạy file update_v2_giai_thich.sql trong Supabase rồi nạp lại.', true);
+    }
     if (r2.error) throw r2.error;
-    toast(`Đã nạp đề "${t.title}" (${qs.length} câu). Đề đang ẩn — bật "Hiển thị" để sinh viên thấy.`); viewTests();
+    const nNotes = j.notes ? Object.keys(j.notes).length : 0;
+    toast(`Đã nạp đề "${t.title}" (${qs.length} câu${nNotes ? `, ${nNotes} ghi chú giải thích` : ''}). Đề đang ẩn — bật "Hiển thị" để sinh viên thấy.`); viewTests();
   } catch (err) { $('upMsg').textContent = ''; toast(errMsg(err), true); }
 }
 
