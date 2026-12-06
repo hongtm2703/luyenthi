@@ -219,7 +219,7 @@ function buildPages(content, seed, doShuffle) {
     });
     // Phần nghe (có audio) và các phần đặt shuffle_questions=false thì giữ nguyên thứ tự câu
     if (doShuffle && !g.html && s.shuffle_questions !== false && !(content.audio && content.audio.length)) qs = shuffled(qs, rnd);
-    const p = { part: s.title, dir: s.directions, title: g.title, html: g.html, image: g.image, qs, gkey: g.html && g.questions && g.questions[0] ? 'p' + g.questions[0].n : null };
+    const p = { part: s.title, dir: s.directions, title: g.title, html: g.html, image: g.image, qs, gkey: (g.html || g.image || (g.questions || []).length > 1) && g.questions && g.questions[0] ? 'p' + g.questions[0].n : null };
     pages.push(p);
     qs.forEach(q => qIndex[q.n] = { page: pages.length - 1, part: s.title });
   }));
@@ -243,7 +243,8 @@ function renderPage() {
   let h = `<div class="crumb">${esc(EX.title)} · Trang ${EX.page + 1}/${EX.pages.length}</div><h2>${esc(p.part)}${p.title ? ' — ' + esc(p.title) : ''}</h2>${p.dir ? `<p class="dirn">${esc(p.dir)}</p>` : ''}`;
   if (p.image && okSrc(p.image)) h += `<div class="passage"><img src="${esc(p.image)}" alt="Hình minh họa"></div>`;
   if (p.html) h += `<div class="passage">${clean(p.html).replace(/-{3,}\s*(\d{1,3})\s*-{3,}/g, '<span class="gapno">$1</span>')}</div>`;
-  if (p.gkey && EX.notes && EX.notes[p.gkey] && (EX.mode === 'review' || p.qs.some(q => EX.checked[q.n]))) h += noteBox(EX.notes[p.gkey], 'Nội dung & từ vựng của đoạn văn');
+  const isLC = (EX.audioList || []).length > 0;   // bài nghe: chỉ hiện script khi đã làm hết các câu của nhóm
+  if (p.gkey && EX.notes && EX.notes[p.gkey] && (EX.mode === 'review' || (isLC ? p.qs.every(q => EX.checked[q.n]) : p.qs.some(q => EX.checked[q.n])))) h += noteBox(EX.notes[p.gkey], isLC ? 'Script bài nghe & từ vựng' : 'Nội dung & từ vựng của đoạn văn');
   p.qs.forEach(q => {
     const mine = EX.answers[q.n], right = EX.key ? EX.key[q.n] : EX.checked[q.n], show = revealFor(q.n);
     let tag = '';
