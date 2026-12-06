@@ -701,4 +701,24 @@ sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_OUT' && !EX.active) { ME 
   if (!ME) return go('login');
   go(ME.role === 'teacher' && ME.status === 'active' ? 'admin-students' : 'home');
 })();
+// ---------- Cài ứng dụng lên điện thoại (PWA) ----------
+(() => {
+  if ('serviceWorker' in navigator && window.isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
+  const btn = $('installBtn'); if (!btn) return;
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+  if (standalone) return;                                   // đang chạy như app rồi
+  const ua = navigator.userAgent, isIOS = /iphone|ipad|ipod/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let deferred = null;
+  window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; btn.classList.remove('hide'); });
+  window.addEventListener('appinstalled', () => { btn.classList.add('hide'); toast('Đã cài ứng dụng. Mở biểu tượng "Luyện thi" trên màn hình chính.'); });
+  if (isIOS) btn.classList.remove('hide');
+  btn.onclick = async () => {
+    if (deferred) { deferred.prompt(); const r = await deferred.userChoice; if (r.outcome === 'accepted') btn.classList.add('hide'); deferred = null; return; }
+    const close = modal(`<h3>Cài ứng dụng lên điện thoại</h3>${isIOS
+      ? '<ol class="steps"><li>Mở trang này bằng <b>Safari</b>.</li><li>Bấm nút <b>Chia sẻ</b> (ô vuông có mũi tên ↑) ở thanh dưới cùng.</li><li>Kéo xuống, chọn <b>Thêm vào MH chính</b> (Add to Home Screen) → <b>Thêm</b>.</li></ol>'
+      : '<ol class="steps"><li>Mở trang này bằng <b>Chrome</b>.</li><li>Bấm nút <b>⋮</b> ở góc trên bên phải.</li><li>Chọn <b>Cài đặt ứng dụng</b> hoặc <b>Thêm vào màn hình chính</b>.</li></ol>'}
+      <p>Sau đó mở biểu tượng <b>Luyện thi</b> trên màn hình chính để vào học như một ứng dụng.</p><div class="row"><button class="btn pri" id="mOk">Đã hiểu</button></div>`,
+      () => { $('mOk').onclick = () => close(); });
+  };
+})();
 })();

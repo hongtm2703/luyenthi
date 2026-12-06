@@ -194,3 +194,8 @@ table.t .acts{display:flex;gap:6px;flex-wrap:wrap}
 .vocab{margin:4px 0 0;padding-left:18px;display:grid;gap:3px}
 .vocab i{color:var(--mute);font-size:13px}
 .passage + .note{margin:-10px 0 22px}
+
+.install{flex:none}
+.top:has(#exambar:not(.hide)) .install{display:none}
+ol.steps{padding-left:22px;margin:8px 0 12px}ol.steps li{margin:6px 0}
+@media(max-width:600px){.install{font-size:13px;padding:6px 10px}}
