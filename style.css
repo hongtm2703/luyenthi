@@ -167,3 +167,20 @@ table.t .acts{display:flex;gap:6px;flex-wrap:wrap}
 .mbox .row{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:var(--paper);padding:12px 18px;border-radius:10px;z-index:80;max-width:calc(100vw - 32px);font-size:15px;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 .toast.bad{background:var(--bad);color:#fff}
+
+/* Phần nghe */
+.abar{position:sticky;top:62px;z-index:18;background:var(--paper);border-bottom:1px solid var(--line);padding:10px max(3vw,14px)}
+.ainner{max-width:1240px;margin:0 auto;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.ainner audio{height:40px;flex:1 1 260px;max-width:520px}
+.atrack{flex:1 1 200px;height:10px;background:var(--line);border-radius:5px;overflow:hidden}
+.afill{height:100%;width:0;background:var(--red)}
+.atime{font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+.avol{display:flex;gap:6px;align-items:center;font-size:13px;color:var(--mute)}
+.avol input{width:90px;accent-color:var(--red)}
+.anote{max-width:1240px;margin:6px auto 0;font-size:13px;color:var(--mute)}
+.qimg{margin:0 0 12px}.qimg img{max-width:min(100%,560px);height:auto;border-radius:8px;border:1px solid var(--line)}
+.opts.row{grid-template-columns:repeat(4,minmax(0,1fr))}
+.opts.row .opt{justify-content:center}
+@media(max-width:600px){.abar{top:56px}}
+.abar ~ .wrap .sheet{top:150px;max-height:calc(100vh - 170px)}
+.abar ~ .wrap .q,.abar ~ .wrap .book{scroll-margin-top:160px}

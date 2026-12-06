@@ -76,7 +76,7 @@ async function go(v, arg) {
   if (EX.active && v !== 'result') { toast('Đang làm bài — hãy nộp bài trước.', true); return; }
   if (v === 'logout') { await sb.auth.signOut(); ME = null; return go('login'); }
   if (v === 'password') return changePassword();
-  VIEW = v; setNav(); window.scrollTo(0, 0); $('exambar').classList.add('hide');
+  VIEW = v; setNav(); window.scrollTo(0, 0); $('exambar').classList.add('hide'); stopAudio();
   try {
     if (v === 'login' || v === 'register') return viewAuth(v);
     if (!ME) return viewAuth('login');
@@ -214,10 +214,11 @@ function buildPages(content, seed, doShuffle) {
     let qs = (g.questions || []).map(q => {
       const keys = L4.filter(k => q.options && q.options[k] != null);
       const positional = keys.every(k => /^\s*\[?\d\]?\s*$/.test(String(q.options[k])));
-      const order = doShuffle && !positional ? shuffled(keys, rnd) : keys;
+      const order = doShuffle && s.shuffle_options !== false && !positional ? shuffled(keys, rnd) : keys;
       return { ...q, order };      // order[i] = chữ cái gốc hiển thị ở vị trí i
     });
-    if (doShuffle && !g.html) qs = shuffled(qs, rnd);
+    // Phần nghe (có audio) và các phần đặt shuffle_questions=false thì giữ nguyên thứ tự câu
+    if (doShuffle && !g.html && s.shuffle_questions !== false && !(content.audio && content.audio.length)) qs = shuffled(qs, rnd);
     const p = { part: s.title, dir: s.directions, title: g.title, html: g.html, image: g.image, qs };
     pages.push(p);
     qs.forEach(q => qIndex[q.n] = { page: pages.length - 1, part: s.title });
@@ -230,22 +231,25 @@ function sheetGroups() {
   return parts;
 }
 function renderTestShell() {
-  app.innerHTML = `<main class="wrap"><article class="book ${EX.mode === 'exam' ? 'secure' : ''}" id="book" aria-live="polite"></article>
+  app.innerHTML = audioBarHtml() + `<main class="wrap"><article class="book ${EX.mode === 'exam' ? 'secure' : ''}" id="book" aria-live="polite"></article>
     <aside class="sheet" id="sheet" aria-label="Phiếu trả lời"><h2>Phiếu trả lời</h2><div class="cnt" id="cnt"></div><div id="grid"></div></aside></main>`;
   $('book').onclick = onBookClick;
   $('grid').onclick = e => { const c = e.target.closest('.cell'); if (c) gotoQ(c.dataset.n); };
+  initAudio();
 }
 function revealFor(n) { return EX.mode === 'review' || (EX.mode === 'practice' && EX.checked[n]); }
 function renderPage() {
   const p = EX.pages[EX.page];
   let h = `<div class="crumb">${esc(EX.title)} · Trang ${EX.page + 1}/${EX.pages.length}</div><h2>${esc(p.part)}${p.title ? ' — ' + esc(p.title) : ''}</h2>${p.dir ? `<p class="dirn">${esc(p.dir)}</p>` : ''}`;
-  if (p.image) h += `<div class="passage"><img src="${esc(p.image)}" alt=""></div>`;
+  if (p.image && okSrc(p.image)) h += `<div class="passage"><img src="${esc(p.image)}" alt="Hình minh họa"></div>`;
   if (p.html) h += `<div class="passage">${clean(p.html).replace(/-{3,}\s*(\d{1,3})\s*-{3,}/g, '<span class="gapno">$1</span>')}</div>`;
   p.qs.forEach(q => {
     const mine = EX.answers[q.n], right = EX.key ? EX.key[q.n] : EX.checked[q.n], show = revealFor(q.n);
     let tag = '';
     if (show && right) tag = !mine ? `<span class="tag skip">Bỏ trống · Đáp án ${disp(q, right)}</span>` : mine === right ? '<span class="tag ok">Đúng</span>' : `<span class="tag no">Sai · Đáp án ${disp(q, right)}</span>`;
-    h += `<div class="q" id="q${esc(q.n)}"><h3><span class="n">${esc(q.n)}.</span>${esc(q.stem || 'Chọn đáp án phù hợp cho chỗ trống ' + q.n + '.')}${tag}</h3><div class="opts" role="radiogroup">`;
+    const blank = q.order.every(k => !String(q.options[k] || '').trim());
+    const stem = q.stem || (q.image ? 'Chọn câu mô tả đúng nhất bức tranh.' : blank ? 'Chọn đáp án bạn nghe được.' : 'Chọn đáp án phù hợp cho chỗ trống ' + q.n + '.');
+    h += `<div class="q" id="q${esc(q.n)}"><h3><span class="n">${esc(q.n)}.</span>${esc(stem)}${tag}</h3>${q.image && okSrc(q.image) ? `<div class="qimg"><img src="${esc(q.image)}" alt="Tranh câu ${esc(q.n)}"></div>` : ''}<div class="opts${blank ? ' row' : ''}" role="radiogroup">`;
     q.order.forEach((orig, i) => {
       let c = 'opt';
       if (show && right) { if (orig === right) c += ' right'; else if (orig === mine) c += ' wrong'; }
@@ -259,6 +263,7 @@ function renderPage() {
   $('book').innerHTML = h;
   renderSheet();
 }
+const okSrc = u => /^(media\/|https:\/\/|data:image\/)/.test(String(u || ''));
 const disp = (q, orig) => L4[q.order.indexOf(orig)] || orig;
 function renderSheet() {
   const total = Object.keys(EX.qIndex).length, done = Object.keys(EX.answers).filter(n => EX.qIndex[n]).length;
@@ -305,6 +310,57 @@ async function saveNow() {
   catch (e) { setSave('Mất kết nối — sẽ lưu lại'); saveT = setTimeout(saveNow, 5000); }
 }
 
+// ----- Phần nghe (audio) -----
+// Thi: nghe 1 lần, không dừng/tua; tải lại trang thì nghe tiếp đúng thời điểm (tính theo giờ máy chủ).
+// Luyện tập / xem lại: trình phát đầy đủ, tua và nghe lại tự do.
+const AU = { el: null, durs: [], cum: [], total: 0, idx: 0, done: false, timer: null };
+function audioBarHtml() {
+  const L = EX.audioList || []; if (!L.length) return '';
+  if (EX.mode !== 'exam') return `<div class="abar"><div class="ainner"><b>Phần nghe</b>${L.map((u, i) => `<audio controls preload="metadata" src="${esc(u)}"${L.length > 1 ? ` aria-label="Tệp ${i + 1}"` : ''}></audio>`).join('')}</div></div>`;
+  return `<div class="abar"><div class="ainner"><b>Phần nghe</b><div class="atrack" aria-hidden="true"><div class="afill" id="aFill"></div></div><span class="atime" id="aTime">--:--</span>
+    <button class="btn sm pri" id="aBtn">Bắt đầu nghe</button><label class="avol">Âm lượng<input type="range" id="aVol" min="0" max="1" step="0.05" value="1"></label></div>
+    <p class="anote" id="aNote">Phần nghe chỉ phát một lần và không thể dừng hay tua lại. Hãy đeo tai nghe, kiểm tra âm lượng rồi bấm "Bắt đầu nghe".</p></div>`;
+}
+function stopAudio() { if (AU.el) { AU.el.onended = AU.el.onpause = AU.el.ontimeupdate = null; AU.el.pause(); AU.el.removeAttribute('src'); AU.el.load(); AU.el = null; } clearInterval(AU.timer); }
+function loadDur(u) { return new Promise(res => { const a = new Audio(); a.preload = 'metadata'; a.onloadedmetadata = () => res(a.duration || 0); a.onerror = () => res(0); a.src = u; setTimeout(() => res(0), 15000); }); }
+async function initAudio() {
+  if (EX.mode !== 'exam' || !(EX.audioList || []).length || !$('aBtn')) return;
+  stopAudio(); AU.done = false;
+  AU.durs = await Promise.all(EX.audioList.map(loadDur));
+  AU.cum = []; AU.total = 0; AU.durs.forEach(d => { AU.cum.push(AU.total); AU.total += d; });
+  const started = EX.answers.__audio;
+  if (started) {
+    const el = Math.floor((Date.now() + EX.offset - started) / 1000);
+    if (AU.total && el >= AU.total) return audioFinished();
+    $('aBtn').textContent = 'Nghe tiếp'; $('aNote').textContent = 'Phần nghe đang chạy. Bấm "Nghe tiếp" để nghe tiếp từ thời điểm hiện tại (phần đã trôi qua không nghe lại được).';
+  }
+  $('aTime').textContent = AU.total ? fmtClock(AU.total) : '--:--';
+  $('aVol').oninput = e => { if (AU.el) AU.el.volume = +e.target.value; };
+  $('aBtn').onclick = () => {
+    if (!EX.answers.__audio) { EX.answers.__audio = Date.now() + EX.offset; queueSave(); }
+    const pos = Math.max(0, (Date.now() + EX.offset - EX.answers.__audio) / 1000);
+    playFrom(pos); $('aBtn').classList.add('hide');
+    $('aNote').textContent = 'Đang phát phần nghe. Không thể dừng hay tua lại.';
+  };
+}
+function playFrom(sec) {
+  if (AU.total && sec >= AU.total) return audioFinished();
+  let i = 0; while (i < AU.cum.length - 1 && sec >= AU.cum[i + 1]) i++;
+  AU.idx = i; const a = AU.el || (AU.el = new Audio()); a.preload = 'auto';
+  a.src = EX.audioList[i]; a.volume = +($('aVol') ? $('aVol').value : 1);
+  const off = sec - (AU.cum[i] || 0);
+  a.onloadedmetadata = () => { if (off > 0.5) a.currentTime = off; };
+  a.onended = () => { if (AU.idx + 1 < EX.audioList.length) playFrom(AU.cum[AU.idx + 1]); else audioFinished(); };
+  a.onpause = () => { if (EX.active && !a.ended && AU.el === a && !AU.done) a.play().catch(() => {}); };   // không cho dừng
+  a.ontimeupdate = () => { const t = (AU.cum[AU.idx] || 0) + a.currentTime; if ($('aFill') && AU.total) $('aFill').style.width = Math.min(100, t / AU.total * 100) + '%'; if ($('aTime')) $('aTime').textContent = fmtClock(t) + (AU.total ? ' / ' + fmtClock(AU.total) : ''); };
+  a.play().catch(() => { $('aBtn').classList.remove('hide'); $('aBtn').textContent = 'Nghe tiếp'; });
+}
+function audioFinished() {
+  AU.done = true; if (AU.el) { AU.el.onpause = null; AU.el.pause(); }
+  if ($('aBtn')) $('aBtn').classList.add('hide'); if ($('aFill')) $('aFill').style.width = '100%';
+  if ($('aNote')) $('aNote').textContent = 'Phần nghe đã kết thúc. Bạn tiếp tục chọn đáp án và nộp bài.';
+}
+
 async function startTest(testId, mode) {
   if (mode === 'exam') {
     const t = TESTS.find(x => x.id === testId);
@@ -328,7 +384,7 @@ async function startTest(testId, mode) {
   try { d = await rpc('start_attempt', { p_test: testId, p_mode: mode }); }
   catch (e) { if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); toast(errMsg(e), true); return go('home'); }
   const { pages, qIndex } = buildPages(d.content, d.seed, d.shuffle);
-  Object.assign(EX, { active: mode === 'exam', mode, attemptId: d.attempt_id, title: d.title, pages, qIndex, page: 0, key: null,
+  Object.assign(EX, { audioList: ((d.content && d.content.audio) || []).filter(okSrc), active: mode === 'exam', mode, attemptId: d.attempt_id, title: d.title, pages, qIndex, page: 0, key: null,
     answers: d.answers || {}, checked: {}, violations: d.violations || 0, maxViol: d.max_violations || 0,
     deadline: d.deadline ? new Date(d.deadline).getTime() : null, offset: new Date(d.server_now).getTime() - Date.now(), submitting: false });
   if (mode === 'exam') {
@@ -368,7 +424,7 @@ async function doSubmit(auto) {
   EX.submitting = false; toast('Chưa nộp được bài. Kiểm tra mạng rồi bấm Nộp bài lại. Bài làm vẫn được lưu.', true);
 }
 function endSession() {
-  EX.active = false; clearInterval(EX.clockT); disarmGuards();
+  EX.active = false; clearInterval(EX.clockT); disarmGuards(); stopAudio();
   $('exambar').classList.add('hide'); $('nav').classList.remove('hide'); $('clock').classList.remove('hide');
   if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
 }
@@ -431,7 +487,7 @@ async function viewResult(id) {
   $('bk').onclick = () => go(ME.role === 'teacher' && r.student.mssv !== ME.mssv ? 'admin-results' : 'home', r.test_id);
   if ($('rv')) $('rv').onclick = () => {
     const { pages, qIndex } = buildPages(r.content, r.seed, r.shuffle);
-    Object.assign(EX, { active: false, mode: 'review', attemptId: r.attempt_id, title: r.title + ' — ' + r.student.mssv, pages, qIndex, page: 0, key: r.key, answers: r.answers || {}, checked: {} });
+    Object.assign(EX, { audioList: ((r.content && r.content.audio) || []).filter(okSrc), active: false, mode: 'review', attemptId: r.attempt_id, title: r.title + ' — ' + r.student.mssv, pages, qIndex, page: 0, key: r.key, answers: r.answers || {}, checked: {} });
     VIEW = 'review'; renderTestShell(); gotoPage(0);
   };
 }
