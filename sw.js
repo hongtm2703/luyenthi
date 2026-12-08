@@ -1,6 +1,6 @@
 // Service worker của Phòng luyện thi — chỉ lưu "vỏ" ứng dụng để mở nhanh.
 // Không bao giờ lưu dữ liệu Supabase (đề, đáp án, bài làm) hay file media (audio phải phát trực tiếp).
-const CACHE = 'luyenthi-shell-v1';
+const CACHE = 'luyenthi-shell-v2';
 const SHELL = ['./', 'index.html', 'app.js', 'style.css', 'config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)).catch(() => {})); self.skipWaiting(); });
 self.addEventListener('activate', e => {

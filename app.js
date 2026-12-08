@@ -64,8 +64,8 @@ function setNav() {
   const n = $('nav');
   if (!ME) { n.innerHTML = ''; return; }
   const items = ME.role === 'teacher' && ME.status === 'active'
-    ? [['admin-students','Sinh viên'],['admin-tests','Đề thi'],['admin-results','Kết quả'],['home','Xem như SV']]
-    : ME.status === 'active' ? [['home','Đề thi'],['history','Lịch sử']] : [];
+    ? [['admin-students','Sinh viên'],['admin-tests','Đề thi'],['admin-results','Kết quả'],['toeic','TOEIC'],['aptis','APTIS']]
+    : ME.status === 'active' ? [['toeic','TOEIC'],['aptis','APTIS'],['history','Lịch sử']] : [];
   n.innerHTML = items.map(([v,t]) => `<button data-v="${v}" class="${VIEW === v ? 'on' : ''}">${t}</button>`).join('') +
     `<span class="who">${esc(ME.full_name)} · ${esc(ME.mssv)}</span><button data-v="password">Đổi mật khẩu</button><button data-v="logout">Đăng xuất</button>`;
 }
@@ -76,15 +76,16 @@ async function go(v, arg) {
   if (EX.active && v !== 'result') { toast('Đang làm bài — hãy nộp bài trước.', true); return; }
   if (v === 'logout') { await sb.auth.signOut(); ME = null; return go('login'); }
   if (v === 'password') return changePassword();
+  if (v === 'home') v = LASTKIND;
   VIEW = v; setNav(); window.scrollTo(0, 0); $('exambar').classList.add('hide'); stopAudio();
   try {
     if (v === 'login' || v === 'register') return viewAuth(v);
     if (!ME) return viewAuth('login');
     if (ME.status !== 'active') return viewPending();
-    if (v === 'home') return viewHome();
+    if (v === 'toeic' || v === 'aptis') return viewHome(v);
     if (v === 'history') return viewHistory();
     if (v === 'result') return viewResult(arg);
-    if (ME.role !== 'teacher') return viewHome();
+    if (ME.role !== 'teacher') return viewHome(LASTKIND);
     if (v === 'admin-students') return viewStudents();
     if (v === 'admin-tests') return viewTests();
     if (v === 'admin-results') return viewResults(arg);
@@ -165,11 +166,15 @@ async function changePassword() {
 
 // ---------- Student: list ----------
 let TESTS = [];
-async function viewHome() {
-  app.innerHTML = `<div class="wrapn"><h1 class="h1">Đề thi của bạn</h1><p class="lead">Chế độ <b>Luyện tập</b>: chọn đáp án là biết đúng sai ngay. Chế độ <b>Thi</b>: tính giờ, chấm điểm khi nộp bài, có giám sát.</p><div id="tl" class="tests"><p class="loading">Đang tải…</p></div></div>`;
-  TESTS = await rpc('list_tests');
-  const now = TESTS[0] ? new Date(TESTS[0].server_now) : new Date();
-  if (!TESTS.length) { $('tl').innerHTML = `<div class="empty">Chưa có đề nào được mở. Vui lòng quay lại sau.</div>`; return; }
+let LASTKIND = 'toeic';
+const kindOf = t => /aptis/i.test(t.exam_type || '') ? 'aptis' : 'toeic';
+async function viewHome(kind) {
+  kind = kind || LASTKIND; LASTKIND = kind;
+  app.innerHTML = `<div class="wrapn"><h1 class="h1">${kind === 'aptis' ? 'Đề APTIS' : 'Đề TOEIC'}</h1><p class="lead">Chế độ <b>Luyện tập</b>: chọn đáp án là biết đúng sai ngay. Chế độ <b>Thi</b>: tính giờ, chấm điểm khi nộp bài, có giám sát.</p><div id="tl" class="tests"><p class="loading">Đang tải…</p></div></div>`;
+  const all = await rpc('list_tests');
+  const now = all[0] ? new Date(all[0].server_now) : new Date();
+  TESTS = all.filter(t => kindOf(t) === kind);
+  if (!TESTS.length) { $('tl').innerHTML = `<div class="empty">${kind === 'aptis' ? 'Đề APTIS đang được cập nhật. Vui lòng quay lại sau.' : 'Chưa có đề nào được mở. Vui lòng quay lại sau.'}</div>`; return; }
   $('tl').innerHTML = TESTS.map(t => {
     const practice = t.allow_practice && !t.allow_exam;
     let exam = '', note = '';
@@ -595,6 +600,7 @@ async function viewTests() {
       <label class="check"><input type="checkbox" name="show_answers" ${t.show_answers ? 'checked' : ''}> Cho xem đáp án sau khi thi</label>
       <label class="check"><input type="checkbox" name="shuffle" ${t.shuffle ? 'checked' : ''}> Trộn câu & đáp án khi thi</label>
       <label class="field">Tên đề<input name="title" value="${esc(t.title)}"></label>
+      <label class="field">Loại đề (tab hiển thị)<select name="exam_type"><option value="TOEIC" ${!/aptis/i.test(t.exam_type || '') ? 'selected' : ''}>TOEIC</option><option value="Aptis" ${/aptis/i.test(t.exam_type || '') ? 'selected' : ''}>APTIS</option></select></label>
       <label class="field">Thời gian (phút)<input name="duration_min" type="number" min="1" value="${t.duration_min}"></label>
       <label class="field">Số lượt thi tối đa<input name="max_attempts" type="number" min="0" value="${t.max_attempts}"><small>0 = không giới hạn</small></label>
       <label class="field">Vi phạm tối đa<input name="max_violations" type="number" min="0" value="${t.max_violations}"><small>Vượt quá thì tự nộp bài; 0 = chỉ ghi nhận</small></label>
@@ -606,7 +612,7 @@ async function viewTests() {
   $('tl').onsubmit = async e => {
     e.preventDefault(); const f = e.target, id = f.closest('[data-id]').dataset.id, v = n => f.elements[n];
     const row = { published: v('published').checked, allow_practice: v('allow_practice').checked, allow_exam: v('allow_exam').checked, show_answers: v('show_answers').checked, shuffle: v('shuffle').checked,
-      title: v('title').value.trim(), duration_min: +v('duration_min').value || 1, max_attempts: +v('max_attempts').value || 0, max_violations: +v('max_violations').value || 0,
+      title: v('title').value.trim(), exam_type: v('exam_type').value, duration_min: +v('duration_min').value || 1, max_attempts: +v('max_attempts').value || 0, max_violations: +v('max_violations').value || 0,
       open_at: v('open_at').value ? new Date(v('open_at').value).toISOString() : null, close_at: v('close_at').value ? new Date(v('close_at').value).toISOString() : null,
       sort_order: +v('sort_order').value || 0, updated_at: new Date().toISOString() };
     const { error } = await sb.from('tests').update(row).eq('id', id);
