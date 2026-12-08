@@ -64,9 +64,9 @@ function setNav() {
   const n = $('nav');
   if (!ME) { n.innerHTML = ''; return; }
   const items = ME.role === 'teacher' && ME.status === 'active'
-    ? [['admin-students','Sinh viên'],['admin-tests','Đề thi'],['admin-results','Kết quả'],['toeic','TOEIC'],['aptis','APTIS']]
+    ? [['admin-students','Sinh viên'],['admin-tests','Đề thi'],['admin-results','Kết quả'],['home','Xem như SV']]
     : ME.status === 'active' ? [['toeic','TOEIC'],['aptis','APTIS'],['history','Lịch sử']] : [];
-  n.innerHTML = items.map(([v,t]) => `<button data-v="${v}" class="${VIEW === v ? 'on' : ''}">${t}</button>`).join('') +
+  n.innerHTML = items.map(([v,t]) => `<button data-v="${v}" class="${VIEW === v || (v === 'home' && (VIEW === 'toeic' || VIEW === 'aptis')) ? 'on' : ''}">${t}</button>`).join('') +
     `<span class="who">${esc(ME.full_name)} · ${esc(ME.mssv)}</span><button data-v="password">Đổi mật khẩu</button><button data-v="logout">Đăng xuất</button>`;
 }
 $('nav').addEventListener('click', e => { const b = e.target.closest('button'); if (b) go(b.dataset.v); });
@@ -170,7 +170,8 @@ let LASTKIND = 'toeic';
 const kindOf = t => /aptis/i.test(t.exam_type || '') ? 'aptis' : 'toeic';
 async function viewHome(kind) {
   kind = kind || LASTKIND; LASTKIND = kind;
-  app.innerHTML = `<div class="wrapn"><h1 class="h1">${kind === 'aptis' ? 'Đề APTIS' : 'Đề TOEIC'}</h1><p class="lead">Chế độ <b>Luyện tập</b>: chọn đáp án là biết đúng sai ngay. Chế độ <b>Thi</b>: tính giờ, chấm điểm khi nộp bài, có giám sát.</p><div id="tl" class="tests"><p class="loading">Đang tải…</p></div></div>`;
+  app.innerHTML = `<div class="wrapn">${ME.role === 'teacher' ? `<div class="tabs" style="max-width:320px;margin-bottom:18px"><button data-k="toeic" class="${kind === 'toeic' ? 'on' : ''}">TOEIC</button><button data-k="aptis" class="${kind === 'aptis' ? 'on' : ''}">APTIS</button></div>` : ''}<h1 class="h1">${kind === 'aptis' ? 'Đề APTIS' : 'Đề TOEIC'}</h1><p class="lead">Chế độ <b>Luyện tập</b>: chọn đáp án là biết đúng sai ngay. Chế độ <b>Thi</b>: tính giờ, chấm điểm khi nộp bài, có giám sát.</p><div id="tl" class="tests"><p class="loading">Đang tải…</p></div></div>`;
+  app.querySelectorAll('[data-k]').forEach(b => b.onclick = () => go(b.dataset.k));
   const all = await rpc('list_tests');
   const now = all[0] ? new Date(all[0].server_now) : new Date();
   TESTS = all.filter(t => kindOf(t) === kind);
